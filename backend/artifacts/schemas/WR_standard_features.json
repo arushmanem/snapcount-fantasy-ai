@@ -1,0 +1,20 @@
+[
+  "fp_avg",
+  "fp_avg_last_1",
+  "fp_avg_last_3",
+  "fp_avg_last_5",
+  "fp_std",
+  "targets_avg_last_3",
+  "receptions_avg_last_3",
+  "rec_yards_avg_last_3",
+  "rec_tds_avg_last_3",
+  "air_yards_avg_last_3",
+  "target_share_avg_last_3",
+  "games_played",
+  "is_home",
+  "temp_f",
+  "wind_mph",
+  "is_dome",
+  "is_outdoor",
+  "opp_fp_allowed_vs_pos"
+]

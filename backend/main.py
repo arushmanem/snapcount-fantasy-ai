@@ -2,15 +2,19 @@ from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
-import nfl_data_py as nfl
 import pandas as pd
 import os
-from typing import List, Optional, Tuple
+from typing import List, Literal, Optional
 
 # Gemini (new SDK)
 import google.genai as genai
 
 from dotenv import load_dotenv
+
+from ml.models.registry import ModelRegistry
+from ml.predict import PlayerLookupError, Predictor, Projection
+from ml.utils.io import FP_COL_BY_FORMAT, load_schedule, load_weekly
+
 load_dotenv()
 
 # ----------------------------
@@ -23,9 +27,7 @@ GOOGLE_API_KEY = os.environ.get("GOOGLE_API_KEY")
 GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "models/gemini-2.5-flash")
 
 if not GOOGLE_API_KEY:
-    print("❌ ERROR: API Key NOT found! Check your .env file.")
-else:
-    print(f"✅ API Key found: {GOOGLE_API_KEY[:5]}...")
+    print("GOOGLE_API_KEY not set: /predict will use the built-in summary text.")
 
 client: Optional[genai.Client] = None
 if GOOGLE_API_KEY:
@@ -42,30 +44,14 @@ app.add_middleware(
 )
 
 # ----------------------------
-# Data loading
+# Models and data (loaded once, at startup)
 # ----------------------------
-def load_data(season: int) -> Tuple[pd.DataFrame, pd.DataFrame]:
-    df_stats = nfl.import_weekly_data([season])
-    df_schedule = nfl.import_schedules([season])
+# Models first: if a file is missing the server stops here with a clear error.
+REGISTRY = ModelRegistry.load()
 
-    if "player_name" in df_stats.columns and "player_display_name" not in df_stats.columns:
-        df_stats["player_display_name"] = df_stats["player_name"]
-
-    return df_stats, df_schedule
-
-
-df_stats, df_schedule = load_data(CURRENT_YEAR)
-
-
-def schedule_reg_only(df: pd.DataFrame) -> pd.DataFrame:
-    if "season_type" in df.columns:
-        return df[df["season_type"] == "REG"].copy()
-    if "game_type" in df.columns:
-        return df[df["game_type"] == "REG"].copy()
-    return df.copy()
-
-
-DF_SCHED_REG = schedule_reg_only(df_schedule)
+df_stats = load_weekly([CURRENT_YEAR])
+DF_SCHED_REG = load_schedule([CURRENT_YEAR])
+PREDICTOR = Predictor(REGISTRY, df_stats, DF_SCHED_REG, CURRENT_YEAR)
 
 AVAILABLE_WEEKS: List[int] = sorted(
     [int(w) for w in DF_SCHED_REG["week"].dropna().unique().tolist()]
@@ -75,11 +61,7 @@ DEFAULT_WEEK: int = max(AVAILABLE_WEEKS) if AVAILABLE_WEEKS else 18
 # ----------------------------
 # Helpers
 # ----------------------------
-COL_MAP = {
-    "ppr": "fantasy_points_ppr",
-    "half_ppr": "fantasy_points_half_ppr",
-    "standard": "fantasy_points",
-}
+COL_MAP = FP_COL_BY_FORMAT
 
 
 def get_player_data(name: str) -> pd.DataFrame:
@@ -98,38 +80,67 @@ def clamp_week(week: int) -> int:
     return week
 
 
-def get_opponent_for_team_week(team: str, week: int) -> tuple[str, bool]:
+def build_reasons(proj: Projection, games_played: int) -> List[str]:
+    """Plain-language list of what went into the number.
+
+    These are the main inputs the network received. They are not weights: the
+    network does not report how much each one mattered.
     """
-    Returns (opponent_team, is_home). If no game that week => ("BYE", False).
-    """
-    week = clamp_week(int(week))
-    games = DF_SCHED_REG[
-        (DF_SCHED_REG["week"] == week)
-        & ((DF_SCHED_REG["home_team"] == team) | (DF_SCHED_REG["away_team"] == team))
+    if proj.fallback_reason == "bye_week":
+        return ["On BYE this week."]
+    if proj.fallback_reason == "no_prior_games":
+        return [
+            f"No games before this week, so the model could not run. "
+            f"Showing the average {proj.position} score from past seasons instead."
+        ]
+
+    f = proj.features
+    recent_n = min(3, games_played)
+    reasons = [
+        f"Season average: {f['fp_avg']:.1f} points over {games_played} game(s).",
+        f"Last {recent_n} game(s): {f['fp_avg_last_3']:.1f} points per game.",
     ]
-    if games.empty:
-        return ("BYE", False)
+    if proj.position == "QB":
+        reasons.append(
+            f"Recent passing: {f['pass_yards_avg_last_3']:.0f} yards, "
+            f"{f['pass_tds_avg_last_3']:.1f} TDs per game."
+        )
+    elif proj.position == "RB":
+        reasons.append(
+            f"Recent workload: {f['rush_att_avg_last_3']:.1f} carries, "
+            f"{f['targets_avg_last_3']:.1f} targets per game."
+        )
+    else:
+        reasons.append(
+            f"Recent usage: {f['targets_avg_last_3']:.1f} targets per game, "
+            f"{f['target_share_avg_last_3']:.0%} of team targets."
+        )
+    reasons.append(
+        f"{proj.opponent} has allowed {f['opp_fp_allowed_vs_pos']:.1f} points "
+        f"per opposing {proj.position} this season."
+    )
+    venue = "Home" if proj.is_home else "Away"
+    if f["is_dome"]:
+        reasons.append(f"{venue} game, indoors.")
+    else:
+        reasons.append(f"{venue} game, {f['temp_f']:.0f}°F, {f['wind_mph']:.0f} mph wind.")
+    return reasons
 
-    row = games.iloc[0]
-    if row["home_team"] == team:
-        return (str(row["away_team"]), True)
-    return (str(row["home_team"]), False)
 
-
-def safe_float(x) -> float:
-    try:
-        return float(x)
-    except Exception:
-        return 0.0
-
-
-def _recent_form_line(p: dict, stats_context: str) -> str:
-    games_played = int(p.get("games_played", 0))
-    if games_played == 0:
-        return f"- Recent form: No games played {stats_context}"
-    n = int(p.get("recent_n", 1))
-    avg = p.get("recent_avg", 0.0)
-    return f"- Recent form: {avg} avg over last {n} game(s) {stats_context}"
+def _player_block(label: str, p: dict, scoring: str) -> str:
+    if p["source"] == "model":
+        origin = "neural network"
+    elif p["fallback_reason"] == "bye_week":
+        origin = "0 because the team is on BYE"
+    else:
+        origin = "position average, NOT a prediction for this player"
+    inputs = "\n".join(f"  - {r}" for r in p["reasons"])
+    return (
+        f"{label}: {p['name']} ({p['position']}, {p['team']})\n"
+        f"- Projected {scoring.upper()} points: {p['projected_points']} (source: {origin})\n"
+        f"- Opponent: {p['opponent']}\n"
+        f"- Inputs:\n{inputs}"
+    )
 
 
 def build_prompt(winner: dict, loser: dict, scoring: str, matchup_week: int, cutoff_week: int) -> str:
@@ -137,55 +148,45 @@ def build_prompt(winner: dict, loser: dict, scoring: str, matchup_week: int, cut
     matchup_week = the week you're deciding for (opponent/BYE)
     cutoff_week  = the last week of data you're allowed to use (matchup_week - 1)
     """
-    if cutoff_week == 0:
-        stats_context = "(no prior games yet)"
-    else:
-        stats_context = f"(through Week {cutoff_week})"
+    margin = abs(winner["projected_points"] - loser["projected_points"])
+    return f"""You explain fantasy football start/sit decisions.
+The projections below are final. A neural network made them from each player's stats through Week {cutoff_week}, the opponent's defense, and the game's location and weather.
 
-    bye_note = ""
-    if winner.get("opponent") == "BYE" or loser.get("opponent") == "BYE":
-        bye_note = (
-            "\nImportant: If a player is on BYE, say they are on a BYE and that they cannot be started.\n"
-        )
+Week {matchup_week}, {scoring.upper()} scoring. Projected margin: {margin:.2f} points.
 
-    return f"""You are a decisive fantasy football analyst.
-    Matchup Week: {matchup_week}
-    Scoring: {scoring.upper()}{bye_note}
+{_player_block("START", winner, scoring)}
 
-    Player A (recommended START):
-    - Name: {winner['name']}
-    - Projected: {winner['projected_points']}
-    - Season Avg {stats_context}: {winner['avg_points']}
-    {_recent_form_line(winner, stats_context)}
-    - Opponent (Week {matchup_week}): {winner['opponent']}
-    - Home: {winner['is_home']}
+{_player_block("SIT", loser, scoring)}
 
-    Player B (SIT):
-    - Name: {loser['name']}
-    - Projected: {loser['projected_points']}
-    - Season Avg {stats_context}: {loser['avg_points']}
-    {_recent_form_line(loser, stats_context)}
-    - Opponent (Week {matchup_week}): {loser['opponent']}
-    - Home: {loser['is_home']}
-
-    Write roughly 3-5 sentences:
-    1) Start recommendation (one sentence, confident).
-    2) Use the opponent/BYE + the stats context above (be specific).
-    3) Why Player B is the weaker play this week (no hedging, no clichés).
-
-    Speak reasonably. If it's a close call, be honest that it's a close call and explain why
-    you chose the person you chose. Show compotent reasoning and explain how close of a call or how much of an undeniable start it is.
-    Confident but reasonable is the main motto to follow. Don't make extreme statements like it's not close unless the projections are like 4 points apart or something like that. 
-    """
+Write 3 to 5 sentences explaining the recommendation to start {winner['name']}.
+Rules:
+- Do not change, re-estimate or invent any number. Use only the numbers above.
+- The inputs are what the network saw. Do not claim that one input caused the projection.
+- If a player is on BYE, say they cannot be started. If a projection is a position average, say so.
+- Match your confidence to the margin. Under 2 points is a close call; do not call it one-sided unless it is 4 or more.
+"""
 
 
 def generate_ai_analysis(winner: dict, loser: dict, scoring: str, matchup_week: int, cutoff_week: int) -> str:
+    """Text only. The projections are already final and are never read back from here."""
+    if winner["fallback_reason"] and winner["fallback_reason"] == loser["fallback_reason"]:
+        why = (
+            "are on BYE"
+            if winner["fallback_reason"] == "bye_week"
+            else "have no earlier games this season, so the model cannot project them"
+        )
+        return f"No recommendation for Week {matchup_week}: both players {why}."
+
     fallback = (
         f"Start {winner['name']} in Week {matchup_week}. "
         f"They project {winner['projected_points']:.1f} vs {loser['projected_points']:.1f} for {loser['name']} "
-        f"({scoring.upper()}). "
-        f"The numbers give {winner['name']} the better floor this week."
+        f"({scoring.upper()})."
     )
+    for p in (winner, loser):
+        if p["fallback_reason"] == "bye_week":
+            fallback += f" {p['name']} is on BYE."
+        elif p["fallback_reason"] == "no_prior_games":
+            fallback += f" {p['name']} has no earlier games, so that number is a position average."
 
     if client is None:
         return fallback
@@ -331,86 +332,47 @@ def compare_players(player1: str, player2: str, format: str = "ppr", week: int |
 def predict_winner(
     player1: str,
     player2: str,
-    format: str = "ppr",
+    format: Literal["ppr", "half_ppr", "standard"] = "ppr",
     week: int = DEFAULT_WEEK,
 ):
     """
-    Start/Sit for matchup week = week.
+    Start/Sit for matchup week = week, projected by the trained network.
     Uses stats only through cutoff = (week - 1).
     """
-    target_col = COL_MAP.get(format, "fantasy_points_ppr")
+    target_col = COL_MAP[format]
     matchup_week = clamp_week(int(week))
     cutoff = max(0, matchup_week - 1)
 
     def analyze(name: str) -> Optional[dict]:
-        p_stats = get_player_data(name)
-        if p_stats.empty:
+        try:
+            games = PREDICTOR.player_games(name)
+        except PlayerLookupError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+        if games.empty:
             return None
 
-        # ✅ Use data only through cutoff (week - 1). If cutoff==0, use empty frame.
-        if cutoff > 0:
-            p_upto = p_stats[p_stats["week"] <= cutoff].copy()
-        else:
-            p_upto = p_stats.iloc[0:0].copy()
+        # Season-to-date numbers for display, using the same cutoff as the model.
+        points = games.loc[games["week"] <= cutoff, target_col]
+        games_played = len(points)
+        recent_n = min(3, games_played)
 
-        games_played = int(len(p_upto))
-        recent_n = int(min(3, games_played))
-
-        if games_played == 0:
-            avg_points = 0.0
-            recent_avg = 0.0
-
-            # still derive stable identity fields from overall data
-            p_sorted_all = p_stats.sort_values("week")
-            position = str(p_sorted_all["position"].iloc[0])
-            team = str(p_sorted_all["recent_team"].iloc[-1])
-        else:
-            avg_points = safe_float(p_upto[target_col].mean())
-            p_sorted = p_upto.sort_values("week")
-            recent_avg = safe_float(p_sorted.tail(recent_n)[target_col].mean())
-
-            position = str(p_sorted["position"].iloc[0])
-            team = str(p_sorted["recent_team"].iloc[-1])
-
-        # ✅ Opponent/BYE is for the matchup week itself
-        opponent, is_home = get_opponent_for_team_week(team, matchup_week)
-
-        reasons: List[str] = []
-        trend_bonus = 0.0
-
-        # Trend logic based on cutoff-limited data
-        if games_played > 0:
-            if recent_avg > avg_points + 1.5:
-                trend_bonus = 1.0
-                reasons.append(f"Hot form (last {recent_n} game(s) through Week {cutoff}).")
-            elif recent_avg < avg_points - 1.5:
-                trend_bonus = -0.5
-                reasons.append(f"Cold stretch (last {recent_n} game(s) through Week {cutoff}).")
-
-        home_bonus = 1.0 if is_home else 0.0
-        if is_home:
-            reasons.append("Home-field bump.")
-
-        if opponent == "BYE":
-            reasons = ["On BYE this week."]
-            projected = 0.0
-        else:
-            projected = avg_points + trend_bonus + home_bonus
-
+        proj = PREDICTOR.project(games, matchup_week, format)
         return {
             "name": name,
-            "avg_points": round(avg_points, 2),
-            "recent_avg": round(recent_avg, 2),
+            "avg_points": round(float(points.mean()), 2) if games_played else 0.0,
+            "recent_avg": round(float(points.tail(3).mean()), 2) if games_played else 0.0,
             "recent_n": recent_n,
             "games_played": games_played,
 
-            "opponent": opponent,
-            "is_home": bool(is_home),
+            "opponent": proj.opponent,
+            "is_home": proj.is_home,
             "week": matchup_week,
-            "projected_points": round(projected, 2),
-            "reasons": reasons,
-            "position": position,
-            "team": team,
+            "projected_points": round(proj.points, 2),
+            "source": proj.source,
+            "fallback_reason": proj.fallback_reason,
+            "reasons": build_reasons(proj, games_played),
+            "position": proj.position,
+            "team": proj.team,
         }
 
     p1 = analyze(player1)
@@ -435,6 +397,8 @@ def predict_winner(
         "margin": margin,
         "summary": summary,
         "details": [p1, p2],
+        # "model" only when the network produced both numbers.
+        "source": "model" if p1["source"] == p2["source"] == "model" else "fallback",
         "week": matchup_week,
         "format": format,
         # Optional but useful for debugging/UI text
