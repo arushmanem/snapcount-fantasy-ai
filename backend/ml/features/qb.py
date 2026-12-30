@@ -42,7 +42,7 @@ def build_qb_features(
         "fp_avg_last_5": mean_last_n(history, fp_col, 5),
         "fp_std": std_all(history, fp_col),
 
-        "pass_att_avg_last_3": mean_last_n(history, "passing_attempts", 3),
+        "pass_att_avg_last_3": mean_last_n(history, "attempts", 3),
         "pass_yards_avg_last_3": mean_last_n(history, "passing_yards", 3),
         "pass_tds_avg_last_3": mean_last_n(history, "passing_tds", 3),
         "ints_avg_last_3": mean_last_n(history, "interceptions", 3),

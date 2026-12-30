@@ -40,6 +40,9 @@ chroma_db/
 *.h5
 *.pt
 *.pth
+# The trained models ship with the repo so the API runs after cloning
+!backend/artifacts/models/*.pt
+backend/artifacts/datasets/
 data_cache/
 *.sqlite3
 

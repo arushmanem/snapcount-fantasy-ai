@@ -14,7 +14,7 @@ RB_FEATURES = [
     "targets_avg_last_3",
     "receptions_avg_last_3",
     "rec_yards_avg_last_3",
-    "snap_pct_avg_last_3",
+    "target_share_avg_last_3",
     "games_played",
     # matchup/environment/defense
     "is_home",
@@ -43,7 +43,7 @@ def build_rb_features(
         "fp_avg_last_5": mean_last_n(history, fp_col, 5),
         "fp_std": std_all(history, fp_col),
 
-        "rush_att_avg_last_3": mean_last_n(history, "rushing_attempts", 3),
+        "rush_att_avg_last_3": mean_last_n(history, "carries", 3),
         "rush_yards_avg_last_3": mean_last_n(history, "rushing_yards", 3),
         "rush_tds_avg_last_3": mean_last_n(history, "rushing_tds", 3),
 
@@ -51,7 +51,7 @@ def build_rb_features(
         "receptions_avg_last_3": mean_last_n(history, "receptions", 3),
         "rec_yards_avg_last_3": mean_last_n(history, "receiving_yards", 3),
 
-        "snap_pct_avg_last_3": mean_last_n(history, "snap_pct", 3),
+        "target_share_avg_last_3": mean_last_n(history, "target_share", 3),
         "games_played": count_games(history),
 
         "is_home": float(is_home),

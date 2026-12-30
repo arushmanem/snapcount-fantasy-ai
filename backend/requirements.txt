@@ -1,0 +1,15 @@
+# Use Python 3.10. nfl_data_py needs pandas < 2.0 and numpy < 2.0, and
+# pandas 1.5.3 has no prebuilt wheels for Python 3.12 or newer.
+nfl_data_py==0.3.3
+pandas==1.5.3
+numpy==1.26.4
+pyarrow==25.0.1
+torch==2.14.1
+fastapi==0.162.5
+uvicorn==0.54.0
+python-dotenv==1.2.5
+google-genai==2.33.0
+
+# Tests
+pytest==9.2.0
+httpx==0.29.0

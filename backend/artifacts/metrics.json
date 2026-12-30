@@ -1,0 +1,212 @@
+{
+  "train_seasons": "2018-2022",
+  "validation_season": 2023,
+  "test_season": 2024,
+  "rows_scored": "player-weeks with at least one earlier game that season",
+  "results": [
+    {
+      "position": "QB",
+      "format": "ppr",
+      "rows": 586,
+      "network": {
+        "mae": 6.3381,
+        "rmse": 8.0481
+      },
+      "old_rules": {
+        "mae": 6.2702,
+        "rmse": 8.1885
+      },
+      "season_average": {
+        "mae": 6.3323,
+        "rmse": 8.2861
+      }
+    },
+    {
+      "position": "QB",
+      "format": "half_ppr",
+      "rows": 586,
+      "network": {
+        "mae": 6.3369,
+        "rmse": 8.0487
+      },
+      "old_rules": {
+        "mae": 6.27,
+        "rmse": 8.1877
+      },
+      "season_average": {
+        "mae": 6.331,
+        "rmse": 8.2854
+      }
+    },
+    {
+      "position": "QB",
+      "format": "standard",
+      "rows": 586,
+      "network": {
+        "mae": 6.3117,
+        "rmse": 8.0273
+      },
+      "old_rules": {
+        "mae": 6.2702,
+        "rmse": 8.1871
+      },
+      "season_average": {
+        "mae": 6.33,
+        "rmse": 8.285
+      }
+    },
+    {
+      "position": "RB",
+      "format": "ppr",
+      "rows": 1208,
+      "network": {
+        "mae": 4.9802,
+        "rmse": 6.4941
+      },
+      "old_rules": {
+        "mae": 5.0974,
+        "rmse": 6.7071
+      },
+      "season_average": {
+        "mae": 5.0074,
+        "rmse": 6.6821
+      }
+    },
+    {
+      "position": "RB",
+      "format": "half_ppr",
+      "rows": 1208,
+      "network": {
+        "mae": 4.6202,
+        "rmse": 6.1503
+      },
+      "old_rules": {
+        "mae": 4.8107,
+        "rmse": 6.3693
+      },
+      "season_average": {
+        "mae": 4.7139,
+        "rmse": 6.3415
+      }
+    },
+    {
+      "position": "RB",
+      "format": "standard",
+      "rows": 1208,
+      "network": {
+        "mae": 4.3778,
+        "rmse": 5.9421
+      },
+      "old_rules": {
+        "mae": 4.5896,
+        "rmse": 6.122
+      },
+      "season_average": {
+        "mae": 4.4766,
+        "rmse": 6.0875
+      }
+    },
+    {
+      "position": "WR",
+      "format": "ppr",
+      "rows": 1905,
+      "network": {
+        "mae": 5.0769,
+        "rmse": 6.8394
+      },
+      "old_rules": {
+        "mae": 5.1832,
+        "rmse": 7.0562
+      },
+      "season_average": {
+        "mae": 5.0958,
+        "rmse": 7.0751
+      }
+    },
+    {
+      "position": "WR",
+      "format": "half_ppr",
+      "rows": 1905,
+      "network": {
+        "mae": 4.442,
+        "rmse": 6.0275
+      },
+      "old_rules": {
+        "mae": 4.5879,
+        "rmse": 6.2723
+      },
+      "season_average": {
+        "mae": 4.4704,
+        "rmse": 6.2729
+      }
+    },
+    {
+      "position": "WR",
+      "format": "standard",
+      "rows": 1905,
+      "network": {
+        "mae": 3.8667,
+        "rmse": 5.2937
+      },
+      "old_rules": {
+        "mae": 4.0654,
+        "rmse": 5.5762
+      },
+      "season_average": {
+        "mae": 3.9218,
+        "rmse": 5.5582
+      }
+    },
+    {
+      "position": "TE",
+      "format": "ppr",
+      "rows": 969,
+      "network": {
+        "mae": 3.9028,
+        "rmse": 5.2735
+      },
+      "old_rules": {
+        "mae": 4.0295,
+        "rmse": 5.4536
+      },
+      "season_average": {
+        "mae": 3.9587,
+        "rmse": 5.4692
+      }
+    },
+    {
+      "position": "TE",
+      "format": "half_ppr",
+      "rows": 969,
+      "network": {
+        "mae": 3.3299,
+        "rmse": 4.5177
+      },
+      "old_rules": {
+        "mae": 3.4339,
+        "rmse": 4.6937
+      },
+      "season_average": {
+        "mae": 3.3385,
+        "rmse": 4.6877
+      }
+    },
+    {
+      "position": "TE",
+      "format": "standard",
+      "rows": 969,
+      "network": {
+        "mae": 2.8221,
+        "rmse": 3.9027
+      },
+      "old_rules": {
+        "mae": 2.9026,
+        "rmse": 4.0184
+      },
+      "season_average": {
+        "mae": 2.7721,
+        "rmse": 4.0032
+      }
+    }
+  ]
+}

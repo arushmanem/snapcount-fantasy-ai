@@ -13,7 +13,7 @@ WR_FEATURES = [
     "rec_yards_avg_last_3",
     "rec_tds_avg_last_3",
     "air_yards_avg_last_3",
-    "snap_pct_avg_last_3",
+    "target_share_avg_last_3",
     "games_played",
     # matchup/environment/defense
     "is_home",
@@ -46,8 +46,8 @@ def build_wr_features(
         "receptions_avg_last_3": mean_last_n(history, "receptions", 3),
         "rec_yards_avg_last_3": mean_last_n(history, "receiving_yards", 3),
         "rec_tds_avg_last_3": mean_last_n(history, "receiving_tds", 3),
-        "air_yards_avg_last_3": mean_last_n(history, "air_yards", 3),
-        "snap_pct_avg_last_3": mean_last_n(history, "snap_pct", 3),
+        "air_yards_avg_last_3": mean_last_n(history, "receiving_air_yards", 3),
+        "target_share_avg_last_3": mean_last_n(history, "target_share", 3),
 
         "games_played": count_games(history),
 
